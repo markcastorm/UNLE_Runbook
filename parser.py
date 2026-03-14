@@ -113,21 +113,25 @@ class UNWPPParser:
         for col, val in headers.items():
             val_str = str(val).strip().lower()
 
-            if val_str == 'year':
-                columns['year_col'] = col
-                self.logger.info(f"  Year column: {col} (header='{val}')")
+            if val_str == 'year' or val_str == 'reference year' or 'year' in val_str:
+                if 'year_col' not in columns:
+                    columns['year_col'] = col
+                    self.logger.info(f"  Year column: {col} (header='{val}')")
 
-            elif 'region' in val_str and 'country' in val_str:
-                columns['region_col'] = col
-                self.logger.info(f"  Region column: {col} (header='{val}')")
+            elif 'region' in val_str or 'country' in val_str or 'area' in val_str:
+                if 'region_col' not in columns:
+                    columns['region_col'] = col
+                    self.logger.info(f"  Region column: {col} (header='{val}')")
 
-            elif val_str == 'iso3 alpha-code':
-                columns['iso3_col'] = col
-                self.logger.info(f"  ISO3 column: {col} (header='{val}')")
+            elif 'iso3' in val_str or 'iso 3' in val_str or val_str == 'country code':
+                if 'iso3_col' not in columns:
+                    columns['iso3_col'] = col
+                    self.logger.info(f"  ISO3 column: {col} (header='{val}')")
 
-            elif val_str == 'type':
-                columns['type_col'] = col
-                self.logger.info(f"  Type column: {col} (header='{val}')")
+            elif val_str == 'type' or val_str == 'row type' or val_str == 'classification':
+                if 'type_col' not in columns:
+                    columns['type_col'] = col
+                    self.logger.info(f"  Type column: {col} (header='{val}')")
 
         # --- Identify ISO3 column by content if not found by header ---
         if 'iso3_col' not in columns:
@@ -138,6 +142,22 @@ class UNWPPParser:
                 if val and isinstance(val, str) and len(val) == 3 and val.isalpha() and val.isupper():
                     columns['iso3_col'] = col
                     self.logger.info(f"  ISO3 column (by content): {col}")
+                    break
+
+        # --- Identify Region column by content if not found by header ---
+        if 'region_col' not in columns:
+            self.logger.info("Region column not found by header, scanning by content...")
+            # The region column contains long country/area name strings
+            # Check multiple rows to find a column with known country names
+            known_names = {'china', 'india', 'brazil', 'japan', 'australia', 'argentina'}
+            for col in range(1, min(max_col + 1, 20)):
+                for check_row in range(header_row + 1, min(header_row + 50, worksheet.max_row + 1)):
+                    val = worksheet.cell(row=check_row, column=col).value
+                    if val and isinstance(val, str) and val.lower().strip() in known_names:
+                        columns['region_col'] = col
+                        self.logger.info(f"  Region column (by content): {col} (found '{val}')")
+                        break
+                if 'region_col' in columns:
                     break
 
         # --- Identify Year column by content if not found by header ---
@@ -227,11 +247,14 @@ class UNWPPParser:
             rows_scanned += 1
 
             type_val = worksheet.cell(row=row_num, column=type_col).value
-            if type_val != 'Country/Area':
+            if not type_val or str(type_val).strip().lower() != 'country/area':
                 continue
 
-            iso3 = worksheet.cell(row=row_num, column=iso3_col).value
-            if not iso3 or iso3 not in target_iso3_set:
+            iso3_raw = worksheet.cell(row=row_num, column=iso3_col).value
+            if not iso3_raw:
+                continue
+            iso3 = str(iso3_raw).strip()
+            if iso3 not in target_iso3_set:
                 continue
 
             year = worksheet.cell(row=row_num, column=year_col).value
